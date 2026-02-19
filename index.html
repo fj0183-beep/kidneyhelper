@@ -164,6 +164,172 @@ const App = () => {
     hospice: [{ q: "安寧療護的主要目的是什麼？", options: ["加速死亡", "減輕病痛、守護尊嚴、讓病人舒適", "放棄治療", "節省資源"], correct: 1, info: "安寧是為了提升生活品質，讓旅程在舒適中結束。" },{ q: "「不施行急救(DNR)」是指拒絕哪種動作？", options: ["拒絕吃藥", "拒絕插管、電擊等增加痛苦的急救", "拒絕看診", "不准進食"], correct: 1, info: "DNR 是拒絕無效且痛苦的急救措施。" },{ q: "洗腎病友如果到了生命末期，可不可以申請安寧照護？", options: ["可以，健保有給付範圍", "不行", "要先停洗腎", "沒這項服務"], correct: 0, info: "末期腎衰竭已納入健保安寧，能協助減輕末期不適。" },{ q: "安寧照護中的『四全照顧』包含對誰的關懷？", options: ["全人、全家、全程、全隊", "全速、全量", "身心靈", "全醫院"], correct: 0, info: "四全是專業團隊對病人及家屬全方位的守護。" },{ q: "如果想在熟悉的家裡走完最後一程，可以申請？", options: ["只能住醫院", "安寧居家療護", "安養院", "急診室"], correct: 1, info: "安寧居家服務能讓病人在家中接受專業照護。" }]
   };
 
+  import React, { useState, useEffect, useRef } from 'react';
+import { Heart, ChevronLeft, CheckCircle2, Award, X, Loader2, Sparkles, Camera, Image as ImageIcon, Send, RefreshCcw, AlertTriangle } from 'lucide-react';
+
+// API 金鑰由系統提供
+const apiKey = "";
+
+// 萌系小腎臟組件 - 代表洗腎室親切衛教形象
+const TinyKidney = () => (
+  <svg viewBox="0 0 100 100" className="w-16 h-16 text-[#FF5A79] drop-shadow-sm">
+    <path
+      d="M35 20 C 10 20, 10 80, 35 80 C 50 80, 50 65, 40 50 C 50 35, 50 20, 35 20"
+      fill="currentColor"
+      transform="rotate(-15 50 50) translate(10, 0)"
+    />
+    <circle cx="45" cy="40" r="3" fill="white" opacity="0.6" />
+    <path d="M40 55 Q 45 60 50 55" stroke="white" strokeWidth="2" fill="none" strokeLinecap="round" />
+  </svg>
+);
+
+const App = () => {
+  const [screen, setScreen] = useState('landing');
+  const [selectedRole, setSelectedRole] = useState(null);
+  const [category, setCategory] = useState(null);
+  const [questionIdx, setQuestionIdx] = useState(0);
+  const [score, setScore] = useState(0);
+  const [showFeedback, setShowFeedback] = useState(false);
+  const [isCorrect, setIsCorrect] = useState(false);
+  const [isShaking, setIsShaking] = useState(false);
+ 
+  // AI 狀態管理
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResponse, setAiResponse] = useState("");
+  const [userQuery, setUserQuery] = useState("");
+  const [selectedImage, setSelectedImage] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState(null);
+
+  const abortControllerRef = useRef(null);
+  const fileInputRef = useRef(null);
+
+  // 中斷網路請求
+  const stopAllRequests = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+  };
+
+  const handleStart = () => setScreen('role');
+
+  const startCategory = (cat) => {
+    stopAllRequests();
+    setCategory(cat);
+    setScreen('quiz');
+    setQuestionIdx(0);
+    setScore(0);
+    setShowFeedback(false);
+  };
+
+  const handleAnswer = (idx) => {
+    if (showFeedback) return;
+    const currentQuestion = quizData[category.id][questionIdx];
+    const isCorrectChoice = idx === currentQuestion.correct;
+    setIsCorrect(isCorrectChoice);
+    if (isCorrectChoice) {
+      setScore(s => s + 1);
+    } else {
+      if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+      setIsShaking(true);
+      setTimeout(() => setIsShaking(false), 500);
+    }
+    setShowFeedback(true);
+  };
+
+  const nextStep = () => {
+    setShowFeedback(false);
+    if (questionIdx + 1 < 5) {
+      setQuestionIdx(questionIdx + 1);
+    } else {
+      setScreen('result');
+      generateResultAdvice();
+    }
+  };
+
+  // 生成測驗總結建議 - 嚴格移除不專業術語與贅字
+  const generateResultAdvice = async () => {
+    setAiLoading(true);
+    const catName = category?.name || "健康單元";
+   
+    // 嚴格指令：專業稱呼、極短感性、主題鎖定
+    const systemPrompt = `您是汐止國泰醫院洗腎室的專業護理師。
+    【核心規範】：
+    1. 絕對禁止使用「親愛的」、「寶貝」、「心肝」或任何輕浮稱呼。統一稱呼對方為「腎友」。
+    2. 內容必須鎖定【${catName}】單元，不可提到無關主題。
+    3. 語氣溫暖感性，肯定腎友學習的心意，給予極高情緒價值。
+    4. 字數控制在 40 字以內，不出現任何指令描述文字。
+    5. 範例：『腎友，看到您用心學習${catName}，我真的很感動。這份努力就是守護健康最棒的分數，我們一起加油！』`;
+
+    const userPrompt = `腎友完成「${catName}」測驗，答對率為 ${score * 20}%。請提供極短且溫馨的護理師小叮嚀。`;
+   
+    try {
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: userPrompt }] }], systemInstruction: { parts: [{ text: systemPrompt }] } })
+      });
+      const data = await response.json();
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "挑戰完成！您的用心就是維持健康最好的力量。";
+      // 清除可能殘留的標號與贅字
+      const cleanText = text.replace(/[\*#]/g, '').replace(/親愛的|寶貝|心肝/g, '腎友').trim();
+      setAiResponse(cleanText);
+    } catch (e) {
+      setAiResponse("挑戰完成！看到您這麼認真關注健康，護理師感到很欣慰。您的這份用心就是維持活力最強大的力量！");
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleConsult = async () => {
+    if (!userQuery && !selectedImage) return;
+    setAiLoading(true);
+    setAiResponse("");
+    const systemPrompt = `您是洗腎室衛教助手。僅供參考，嚴禁診斷。必須包含「建議您諮詢主治醫師或護理師」。絕對嚴禁使用「親愛的、寶貝」等詞彙。針對腎友問題直接回答，字數 100 字內，繁體中文。`;
+
+    try {
+      let payload;
+      if (selectedImage) {
+        payload = { contents: [{ role: "user", parts: [{ text: userQuery || "分析照片提供建議。" }, { inlineData: { mimeType: "image/png", data: selectedImage.split(',')[1] } }] }], systemInstruction: { parts: [{ text: systemPrompt }] } };
+      } else {
+        payload = { contents: [{ parts: [{ text: userQuery }] }], systemInstruction: { parts: [{ text: systemPrompt }] } };
+      }
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const data = await response.json();
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "建議諮詢專業醫護。";
+      setAiResponse(text.replace(/[\*#]/g, '').replace(/親愛的|寶貝|心肝/g, '腎友').trim());
+    } catch (e) { setAiResponse("連線忙碌中。如有疑問請諮詢醫護人員。"); } finally { setAiLoading(false); setUserQuery(""); setSelectedImage(null); setPreviewUrl(null); }
+  };
+
+  const handleImageUpload = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => { setSelectedImage(reader.result); setPreviewUrl(URL.createObjectURL(file)); };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  // 測驗題目資料庫
+  const quizData = {
+    kidney: [{ q: "洗腎報告中數值『肌酸酐』越高，代表腎臟排出毒素的能力？", options: ["越來越好", "越來越差", "沒有關係", "血糖太高"], correct: 1, info: "肌酸酐越高代表廢物排不出去。數值低一點比較好喔！" },{ q: "血磷如果長期太高（超過 5.5），身體最容易出現什麼問題？", options: ["皮膚癢、骨頭變脆變痛", "體力變好", "視力清晰", "頭髮變黑"], correct: 0, info: "高血磷會讓血管硬化、皮膚癢，還會讓骨頭變脆。" },{ q: "如果感覺到手腳發麻、心跳亂跳，可能是哪種礦物質太高了？", options: ["水分過多", "血糖太高", "血鉀太高", "蛋白質不足"], correct: 2, info: "血鉀太高很危險，會影響心跳！要注意手腳發麻的警訊。" },{ q: "洗腎前的『尿素氮 (BUN)』如果很高，通常是因為最近？", options: ["水喝太多", "大魚大肉補過頭", "運動不夠", "沒睡好"], correct: 1, info: "代表蛋白質廢物過多，最近肉類、補品可能吃太勤囉。" },{ q: "理想的血磷數值維持在多少範圍比較好？", options: ["3.5 到 5.5 之間", "越多越好", "1.0 以下", "10 以上"], correct: 0, info: "維持在 3.5 到 5.5 之間最安全。" }],
+    life: [{ q: "兩次洗腎之間，體重增加最好控制在體重的多少以內？", options: ["10%", "5%", "沒關係隨便加", "15%"], correct: 1, info: "水加太多會讓心臟負擔很重，洗腎也會很不舒服。" },{ q: "洗腎中如果腳抽筋，最常見的原因是什麼？", options: ["穿太少", "水脫太快或脫太多", "沒吃飽", "姿勢對"], correct: 1, info: "脫水過猛會引發肌肉強烈收縮造成抽筋。" },{ q: "腎友每天在家最應該記錄的兩組數據是？", options: ["身高和體重", "體重和血壓", "步數和睡眠", "視力"], correct: 1, info: "每天記錄體重和血壓是保命的基本功。" },{
+      q: "水分控制期間，如果覺得口渴，哪種做法比較合適？",
+      options: ["喝一大杯含糖茶", "含小冰塊或漱口", "多喝熱湯", "狂吃西瓜"],
+      correct: 1,
+      info: "含小冰塊或漱口可以緩解渴感，又不會攝取過多水分！"
+    },{ q: "洗腎友可不可以出國或去外縣市旅行？", options: ["可以，聯絡好透析室即可", "不行", "洗完才能去", "只能坐船"], correct: 0, info: "腎友仍可享有高品質的社交生活。" }],
+    diet: [{ q: "為了控制血磷，哪一種食物是『隱形殺手』應避開？", options: ["水煮蛋白", "加工香腸或起司", "白米飯", "高麗菜"], correct: 1, info: "加工食品含有高吸收率的化學磷，很容易導致磷飆高。" },{ q: "煮青菜的時候，怎麼做可以去掉大部分的鉀離子？", options: ["直接生吃", "直接快炒", "先用水燙過倒掉水再炒", "連湯喝掉"], correct: 2, info: "鉀易溶於水，汆燙後撈起可去除大部分鉀。" },{ q: "哪一種水果腎友『絕對不能吃』，以免中毒？", options: ["蘋果", "楊桃", "葡萄", "西瓜"], correct: 1, info: "楊桃含神經毒素，腎友無法代謝可能導致昏迷。" },{
+      q: "醫師開的『磷結合劑(鈣片/磷片)』，什麼時候吃最好？",
+      options: ["餐前一小時", "餐中配飯或邊吃飯邊吃藥", "飯後兩小時", "睡前"],
+      correct: 1,
+      info: "藥物效果最好是『邊吃飯邊吃藥』，這樣藥物才能跟食物混合，抓走多餘的磷喔！"
+    },{ q: "補充營養時，腎友應優先挑選哪種蛋白質？", options: ["麵筋", "魚、肉、蛋、豆類", "白麵粉", "麵條"], correct: 1, info: "天然蛋白質產生的廢物較少。" }],
+    vascular: [{ q: "如果血管廔管處出現紅、腫、熱、痛，應該怎麼辦？", options: ["自己擦藥", "熱敷", "儘速聯絡洗腎室看醫生", "觀察"], correct: 2, info: "這可能是感染徵兆，應儘速就醫避免敗血症。" },{ q: "每天要怎麼知道血管有沒有通？", options: ["用看就好", "摸有沙沙震顫感或聽蟬鳴聲", "量體溫", "看血壓"], correct: 1, info: "每日摸廔管確保有沙沙震顫感是必備功課。" },{ q: "有血管廔管的那隻手，不可以用來做什麼？", options: ["提重物、量血壓", "運動", "洗澡", "穿長袖"], correct: 0, info: "避免任何重壓或限制血流的動作。" },{ q: "平常可以做什麼動作幫助血管變粗、變健康？", options: ["捏軟式網球", "舉重", "打籃球", "不動"], correct: 0, info: "捏球運動可促使血管通暢與發育。" },{ q: "血管廔管開刀後的傷口，最重要的照顧原則是？", options: ["潮濕", "保持清潔與乾燥", "一直包著", "擦凡士林"], correct: 1, info: "乾燥清潔是傷口癒合的關鍵。" }],
+    acp: [{ q: "原本簽署好的『預立醫療決定 (AD)』，在何種狀態下才會正式執行？", options: ["感冒或受傷時", "符合病主法五款臨床條件，經醫師診斷", "家屬不開心", "隨時"], correct: 1, info: "必須符合末期、不可逆昏迷、失智等法定條件才啟動。" },{ q: "參加預立醫療(ACP)諮詢時，法規規定一定要有誰參與？", options: ["不用陪同", "一親等親屬", "二親等內親屬(如配偶、父母)一人", "里長"], correct: 2, info: "法律規定需有二親等內親屬至少一人陪同溝通。" },{ q: "當您昏迷無法表達時，『醫療委任代理人』的主要任務是什麼？", options: ["幫忙付帳單", "代理您表達先前的醫療心願", "管理財產", "監督醫護人員"], correct: 1, info: "代理人是您的發言人，協助醫療團隊做出最好的決定。" },{ q: "預立醫療決定書簽完後，要怎麼做才正式生效？", options: ["放進抽屜", "註記在健保卡並由醫院上傳", "家屬簽名就好", "警察公證"], correct: 1, info: "必須經過註記於健保卡並完成上傳才具法律效力。" },{ q: "如果真的沒有二親等內的親人陪同，還可以參加諮商門診嗎？", options: ["不行", "可以，說明理由並經團隊評估即可", "必須找律師", "必須去領養"], correct: 1, info: "若確實無二親等親屬，可於諮商時向專業團隊說明理由後進行。" }],
+    hospice: [{ q: "安寧療護的主要目的是什麼？", options: ["加速死亡", "減輕病痛、守護尊嚴、讓病人舒適", "放棄治療", "節省資源"], correct: 1, info: "安寧是為了提升生活品質，讓旅程在舒適中結束。" },{ q: "「不施行急救(DNR)」是指拒絕哪種動作？", options: ["拒絕吃藥", "拒絕插管、電擊等增加痛苦的急救", "拒絕看診", "不准進食"], correct: 1, info: "DNR 是拒絕無效且痛苦的急救措施。" },{ q: "洗腎病友如果到了生命末期，可不可以申請安寧照護？", options: ["可以，健保有給付範圍", "不行", "要先停洗腎", "沒這項服務"], correct: 0, info: "末期腎衰竭已納入健保安寧，能協助減輕末期不適。" },{ q: "安寧照護中的『四全照顧』包含對誰的關懷？", options: ["全人、全家、全程、全隊", "全速、全量", "身心靈", "全醫院"], correct: 0, info: "四全是專業團隊對病人及家屬全方位的守護。" },{ q: "如果想在熟悉的家裡走完最後一程，可以申請？", options: ["只能住醫院", "安寧居家療護", "安養院", "急診室"], correct: 1, info: "安寧居家服務能讓病人在家中接受專業照護。" }]
+  };
+
   return (
     <div className={`min-h-screen bg-[#FFFDF5] flex flex-col items-center font-sans text-[#2D3A5D] overflow-x-hidden ${isShaking ? 'animate-shake' : ''}`}>
      
@@ -294,7 +460,6 @@ const App = () => {
             </div>
           </div>
         )}
-
         {/* 測驗畫面 */}
         {screen === 'quiz' && (
           <div className="flex-1 flex flex-col animate-in fade-in text-left">
@@ -368,5 +533,7 @@ const App = () => {
     </div>
   );
 };
+
+export default App;
 
 export default App;
